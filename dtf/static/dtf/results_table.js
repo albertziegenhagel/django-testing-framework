@@ -3,6 +3,10 @@ function hasTimeSeriesValue(values) {
     return Object.values(values).some(value => value?.type === 'timeseries');
 }
 
+function supportsMeasurementHistory(value) {
+    return ['duration', 'integer', 'float'].includes(value?.type);
+}
+
 function createTimeSeriesChartButton(measurementName, values) {
     return $('<button>')
         .attr('type', 'button')
@@ -38,8 +42,9 @@ function buildResultsTable(projectSlug, testId, measurements, refMeasurements, c
             'Global reference': refMeasurement['value'],
         };
         const measurementActions = $('<div>')
-            .attr('class', 'ms-auto measurement-actions')
-            .append($('<a>')
+            .attr('class', 'ms-auto measurement-actions');
+        if (supportsMeasurementHistory(measurement['value'])) {
+            measurementActions.append($('<a>')
                 .attr('class', 'btn btn-outline-dark dtf-btn-xs me-1')
                 .attr('href', `/${projectSlug}/tests/${testId}/history?measurement_name=${measurement['name']}`)
                 .attr('title', 'View measurement history')
@@ -47,6 +52,7 @@ function buildResultsTable(projectSlug, testId, measurements, refMeasurements, c
                     .attr('class', 'bi bi-graph-up')
                 )
             );
+        }
         if (hasTimeSeriesValue(timeSeriesValues)) {
             measurementActions.append(
                 createTimeSeriesChartButton(measurement['name'], timeSeriesValues)

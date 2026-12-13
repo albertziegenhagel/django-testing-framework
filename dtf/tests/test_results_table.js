@@ -193,6 +193,34 @@ test('adds one row chart button carrying result and both reference values', () =
             reference: null,
             reference_source: null,
         },
+        {
+            name: 'elapsed',
+            status: 'SU',
+            value: { type: 'duration', data: 'PT1S' },
+            reference: null,
+            reference_source: null,
+        },
+        {
+            name: 'count',
+            status: 'SU',
+            value: { type: 'integer', data: 4 },
+            reference: null,
+            reference_source: null,
+        },
+        {
+            name: 'description',
+            status: 'SU',
+            value: { type: 'string', data: 'complete' },
+            reference: null,
+            reference_source: null,
+        },
+        {
+            name: 'screenshot',
+            status: 'SU',
+            value: { type: 'image', data: 'base64' },
+            reference: null,
+            reference_source: null,
+        },
     ];
     const references = {
         convergence: {
@@ -225,6 +253,7 @@ test('adds one row chart button carrying result and both reference values', () =
     const nameActions = tableBody.children[0].children[1].children[0].children[1];
     const chartButtons = nameActions.children.filter(child => child.tag === 'button');
     assert.equal(chartButtons.length, 1);
+    assert.equal(nameActions.children.filter(child => child.tag === 'a').length, 0);
     chartButtons[0].handlers.click.call(chartButtons[0]);
 
     const scalarNameActions = tableBody.children[1].children[1].children[0].children[1];
@@ -232,6 +261,21 @@ test('adds one row chart button carrying result and both reference values', () =
         scalarNameActions.children.filter(child => child.tag === 'button').length,
         0,
     );
+    assert.equal(scalarNameActions.children.filter(child => child.tag === 'a').length, 1);
+    assert.match(
+        scalarNameActions.children.find(child => child.tag === 'a').attributes.href,
+        /\/project\/tests\/10\/history\?measurement_name=runtime$/,
+    );
+
+    for (const rowIndex of [2, 3]) {
+        const rowActions = tableBody.children[rowIndex].children[1].children[0].children[1];
+        assert.equal(rowActions.children.filter(child => child.tag === 'a').length, 1);
+    }
+
+    for (const rowIndex of [4, 5]) {
+        const rowActions = tableBody.children[rowIndex].children[1].children[0].children[1];
+        assert.equal(rowActions.children.filter(child => child.tag === 'a').length, 0);
+    }
     assert.equal(chartRequest.name, 'convergence');
     assert.deepEqual(
         JSON.parse(JSON.stringify(chartRequest.values)),
