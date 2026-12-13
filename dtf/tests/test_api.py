@@ -23,7 +23,7 @@ from django.urls import reverse
 from django.utils.text import slugify
 from django.contrib.auth.models import User
 
-from dtf.models import Project, Membership, TestResult, ReferenceSet, TestReference, Submission, ProjectSubmissionProperty, Webhook, TestMeasurement, TestMeasurementImage
+from dtf.models import Project, Membership, TestResult, ReferenceSet, TestReference, Submission, ProjectSubmissionProperty, Webhook, TestMeasurement, TestMeasurementImage, TestMeasurementTimeSeries
 
 from dtf.serializers import ProjectSerializer, StatusField
 from dtf.serializers import TestResultSerializer
@@ -1293,6 +1293,94 @@ class ProjectTestResultMeasurementsApiTest(ApiTestCase):
         self.assertEqual(self.test_1.measurements.count(), 5)
         self.assertEqual(self.test_1.status, "failed")
 
+    def test_timeseries_value_and_reference_roundtrip_and_deduplicate(self):
+        value = {
+            'type': 'timeseries',
+            'data': {
+                'x': [0.0, 1.0],
+                'y': [2.5, 3.5],
+            },
+        }
+        create_test_url = reverse(
+            'api_project_submission_tests',
+            kwargs={
+                'project_id': self.project_id,
+                'submission_id': self.submission_id_1,
+            },
+        )
+        response, nested_data = self.post(create_test_url, {
+            'name': 'Nested time series',
+            'measurements': [{
+                'name': 'Time series',
+                'value': value,
+                'reference': value,
+            }],
+        })
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(nested_data['measurements'][0]['value'], value)
+        self.assertEqual(nested_data['measurements'][0]['reference'], value)
+
+        response, data = self.post(self.url_1, {
+            'name': 'Time series',
+            'value': value,
+            'reference': value,
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(data['value'], value)
+        self.assertEqual(data['reference'], value)
+
+        measurement = self.test_1.measurements.get(name='Time series')
+        self.assertEqual(measurement.time_series_value_id, measurement.time_series_reference_id)
+        self.assertEqual(measurement.time_series_value.points.count(), 2)
+        self.assertEqual(
+            measurement.time_series_value_id,
+            TestMeasurement.objects.get(
+                name='Time series',
+                test_result__name='Nested time series',
+            ).time_series_value_id,
+        )
+        self.assertEqual(TestMeasurementTimeSeries.objects.count(), 1)
+        self.assertEqual(measurement.get_value(), value)
+        self.assertEqual(measurement.get_reference(), value)
+
+        response = client.get(self.url_1)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            next(item for item in response.data if item['name'] == 'Time series')['value'],
+            value,
+        )
+
+    def test_rejects_mismatched_timeseries_axes(self):
+        invalid_values = [
+            {
+                'name': 'Mismatched time series',
+                'data': {'x': [0.0, 1.0], 'y': [2.0]},
+            },
+            {
+                'name': 'Boolean time series coordinate',
+                'data': {'x': [True], 'y': [2.0]},
+            },
+            {
+                'name': 'Non-finite time series coordinate',
+                'data': {'x': [float('nan')], 'y': [2.0]},
+            },
+        ]
+        for invalid_value in invalid_values:
+            response, _ = self.post(self.url_1, {
+                'name': invalid_value['name'],
+                'value': {
+                    'type': 'timeseries',
+                    'data': invalid_value['data'],
+                },
+            })
+
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertFalse(
+                self.test_1.measurements.filter(name=invalid_value['name']).exists()
+            )
+        self.assertEqual(TestMeasurementTimeSeries.objects.count(), 0)
+
     def test_get(self):
         response = client.get(self.url_1)
         measurements_1 = self.test_1.measurements.all().order_by('pk')
@@ -1454,6 +1542,28 @@ class ProjectTestResultMeasurementApiTest(ApiTestCase):
         self.assertEqual(measurement.name, 'Partially Updated Result')
         self.assertEqual(measurement.status, 'FA')
         self.assertEqual(measurement.data_value, {'data': 3, 'type': 'integer'})
+
+    def test_changing_value_type_replaces_timeseries(self):
+        value = {
+            'type': 'timeseries',
+            'data': {'x': [0.0, 1.0], 'y': [2.0, 3.0]},
+        }
+        response, _ = self.patch(self.url_1, {'value': value})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        measurement = TestMeasurement.objects.get(id=self.test_1_measurement_1_id)
+        self.assertIsNotNone(measurement.time_series_value_id)
+        self.assertIsNone(measurement.data_value)
+        self.assertIsNone(measurement.image_value_id)
+
+        response, _ = self.patch(self.url_1, {
+            'value': {'data': 4, 'type': 'integer'},
+        })
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        measurement.refresh_from_db()
+        self.assertIsNone(measurement.time_series_value_id)
+        self.assertEqual(measurement.data_value, {'data': 4, 'type': 'integer'})
 
     def test_delete(self):
         response = client.delete(self.url_1)
@@ -1868,6 +1978,63 @@ class TestReferencesApiTest(ApiTestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         measurement = self.reference_set_1.test_references.first().measurements.get(name='Screenshot')
         self.assertEqual(measurement.get_value(), {'data': 'aW1hZ2U=', 'type': 'image'})
+
+    def test_timeseries_value_reuses_test_measurement_series(self):
+        value = {
+            'type': 'timeseries',
+            'data': {'x': [0.0, 1.0], 'y': [2.0, 4.0]},
+        }
+        measurements_url = reverse(
+            'api_project_test_measurements',
+            kwargs={'project_id': self.project_id, 'test_id': self.test_1_1_id},
+        )
+        response, measurement_data = self.post(measurements_url, {
+            'name': 'Time series',
+            'value': value,
+        })
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        response, reference_data = self.post(self.url, {
+            'test_name': 'Test 1',
+            'default_source': self.test_1_1_id,
+            'measurements': [
+                {'name': 'Time series', 'value': value},
+            ],
+        })
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(reference_data['measurements'][0]['value'], value)
+
+        test_measurement = TestMeasurement.objects.get(id=measurement_data['id'])
+        reference_measurement = self.reference_set_1.test_references.get(
+            test_name='Test 1',
+        ).measurements.get(name='Time series')
+        self.assertEqual(
+            test_measurement.time_series_value_id,
+            reference_measurement.time_series_value_id,
+        )
+        self.assertEqual(TestMeasurementTimeSeries.objects.count(), 1)
+
+        reference_detail_url = reverse(
+            'api_project_reference_test',
+            kwargs={
+                'project_id': self.project_id,
+                'reference_id': self.reference_set_1_id,
+                'test_id': reference_data['id'],
+            },
+        )
+        response, _ = self.patch(reference_detail_url, {
+            'measurements': [{
+                'name': 'Time series',
+                'value': {'data': 8, 'type': 'integer'},
+            }],
+        })
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        reference_measurement.refresh_from_db()
+        self.assertIsNone(reference_measurement.time_series_value_id)
+        self.assertEqual(
+            reference_measurement.get_value(),
+            {'data': 8, 'type': 'integer'},
+        )
 
     def test_create_missing_test_id(self):
         response, _ = self.post(self.url, {

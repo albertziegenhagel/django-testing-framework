@@ -12,13 +12,15 @@ from rest_framework import serializers
 from django.contrib.auth.models import User
 from django.db import transaction
 
-from dtf.models import Project, Membership, TestResult, ReferenceSet, TestReference, TestReferenceMeasurement, Submission, ProjectSubmissionProperty, Webhook, WebhookLogEntry, TestMeasurement, TestMeasurementImage, _value_json_schema_2
+from dtf.models import Project, Membership, TestResult, ReferenceSet, TestReference, TestReferenceMeasurement, Submission, ProjectSubmissionProperty, Webhook, WebhookLogEntry, TestMeasurement, TestMeasurementImage, TestMeasurementTimeSeries, _value_json_schema_2
 from dtf.functions import create_reference_query
 
-from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.urls import reverse
 
 from dtf.validators import JSONSchemaValidator
+
+_measurement_value_validator = JSONSchemaValidator(schema=_value_json_schema_2)
 
 def _try_build_absolute_uri(serializer, url):
     request = serializer.context.get('request')
@@ -35,6 +37,16 @@ def _get_or_create_test_measurement_image(data):
     if image.data != data:
         raise serializers.ValidationError('Image data hash collision.')
     return image
+
+def _get_or_create_test_measurement_time_series(value):
+    try:
+        time_series, _ = TestMeasurementTimeSeries.get_or_create_from_values(
+            value['data']['x'],
+            value['data']['y'],
+        )
+    except DjangoValidationError as error:
+        raise serializers.ValidationError(error.messages) from error
+    return time_series
 
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
@@ -113,32 +125,50 @@ class ReferenceSetSerializer(serializers.ModelSerializer):
 
 class TestMeasurementValueField(serializers.Field):
     def to_representation(self, value):
+        time_series = getattr(value, f'time_series_{self.field_name}')
+        if time_series is not None:
+            return time_series.as_value()
         image = getattr(value, f'image_{self.field_name}')
         if image is not None:
-            return {
-                'type': 'image',
-                'data': image.data
-            }
+            return image.as_value()
         return getattr(value, f'data_{self.field_name}')
 
     def to_internal_value(self, data):
+        data_field = f'data_{self.field_name}'
+        image_field = f'image_{self.field_name}'
+        time_series_field = f'time_series_{self.field_name}'
         if data is None:
-            return {}
+            return {
+                data_field: None,
+                image_field: None,
+                time_series_field: None,
+            }
+        try:
+            _measurement_value_validator(data)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.messages) from error
+
         if data['type'] == 'image':
-            return {f'image_{self.field_name}': data['data']}
-        return {f'data_{self.field_name}': data}
+            return {
+                data_field: None,
+                image_field: data['data'],
+                time_series_field: None,
+            }
+        if data['type'] == 'timeseries':
+            return {
+                data_field: None,
+                image_field: None,
+                time_series_field: data,
+            }
+        return {
+            data_field: data,
+            image_field: None,
+            time_series_field: None,
+        }
 
-
-class TestReferenceMeasurementValueField(TestMeasurementValueField):
-    def to_internal_value(self, data):
-        # TODO: this should probably also be done in the parent class
-        if data is None:
-            return {f'data_{self.field_name}': None,
-                    f'image_{self.field_name}': None}
-        return super().to_internal_value(data)
 
 class TestReferenceMeasurementSerializer(serializers.ModelSerializer):
-    value = TestReferenceMeasurementValueField(source='*', required=False, allow_null=True)
+    value = TestMeasurementValueField(source='*', required=False, allow_null=True)
     delete = serializers.BooleanField(write_only=True, required=False)
 
     _data_value_validator = JSONSchemaValidator(schema=_value_json_schema_2)
@@ -154,6 +184,10 @@ class TestReferenceMeasurementSerializer(serializers.ModelSerializer):
         if attrs.get('image_value') is not None:
             attrs['image_value'] = _get_or_create_test_measurement_image(
                 attrs.pop('image_value')
+            )
+        if attrs.get('time_series_value') is not None:
+            attrs['time_series_value'] = _get_or_create_test_measurement_time_series(
+                attrs['time_series_value']
             )
         if attrs.get('data_value') is not None:
             self._data_value_validator(attrs['data_value'])
@@ -206,7 +240,11 @@ class TestReferenceSerializer(serializers.ModelSerializer):
             if self.partial and self.instance is not None:
                 existing = self.instance.measurements.filter(name=name).first()
 
-            has_value = 'data_value' in measurement or 'image_value' in measurement
+            has_value = (
+                'data_value' in measurement
+                or 'image_value' in measurement
+                or 'time_series_value' in measurement
+            )
             if not has_value and existing is None:
                 raise serializers.ValidationError({
                     'measurements': f"A value is required for measurement '{name}'."
@@ -281,13 +319,14 @@ class TestReferenceSerializer(serializers.ModelSerializer):
                     )
                     continue
 
-                for field in ('data_value', 'image_value', 'source'):
+                value_fields = ('data_value', 'image_value', 'time_series_value')
+                for field in (*value_fields, 'source'):
                     if field in measurement_data:
                         setattr(measurement, field, measurement_data[field])
-                if 'data_value' in measurement_data and 'image_value' not in measurement_data:
-                    measurement.image_value = None
-                elif 'image_value' in measurement_data and 'data_value' not in measurement_data:
-                    measurement.data_value = None
+                if any(field in measurement_data for field in value_fields):
+                    for field in value_fields:
+                        if field not in measurement_data:
+                            setattr(measurement, field, None)
                 measurement.save()
 
             instance = super().update(instance, validated_data)
@@ -441,17 +480,25 @@ class TestMeasurementSerializer(serializers.ModelSerializer):
         return result
 
     def validate(self, attrs):
-        if 'image_value' in attrs:
+        if attrs.get('image_value') is not None:
             attrs['image_value'] = _get_or_create_test_measurement_image(
                 attrs.pop('image_value')
             )
-        if 'image_reference' in attrs:
+        if attrs.get('time_series_value') is not None:
+            attrs['time_series_value'] = _get_or_create_test_measurement_time_series(
+                attrs['time_series_value']
+            )
+        if attrs.get('image_reference') is not None:
             attrs['image_reference'] = _get_or_create_test_measurement_image(
                 attrs.pop('image_reference')
             )
-        if 'data_value' in attrs:
+        if attrs.get('time_series_reference') is not None:
+            attrs['time_series_reference'] = _get_or_create_test_measurement_time_series(
+                attrs['time_series_reference']
+            )
+        if attrs.get('data_value') is not None:
             TestMeasurementSerializer._data_value_validator(attrs.get('data_value'))
-        if 'data_reference' in attrs:
+        if attrs.get('data_reference') is not None:
             TestMeasurementSerializer._data_value_validator(attrs.get('data_reference'))
         return super().validate(attrs)
 

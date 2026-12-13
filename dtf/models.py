@@ -44,7 +44,8 @@ _value_json_schema = {
                     'string',
                     'duration',
                     'ndarray',
-                    'image'
+                    'image',
+                    'timeseries',
                 ]
             },
         },
@@ -117,6 +118,28 @@ _value_json_schema = {
                 'properties': {'data': {'type': 'string',
                                         'contentEncoding': 'base64',
                                         'contentMediaType': 'image/png'}}
+            }
+        },
+        {
+            'if': {
+                'properties': {'type': {'const': 'timeseries'}}
+            },
+            'then': {
+                'properties': {'data': {
+                    'type': 'object',
+                    'properties': {
+                        'x': {
+                            'type': 'array',
+                            'items': {'type': 'number'}
+                        },
+                        'y': {
+                            'type': 'array',
+                            'items': {'type': 'number'}
+                        }
+                    },
+                    'required': ['x', 'y'],
+                    'additionalProperties': False
+                }}
             }
         },
     ],
@@ -476,6 +499,12 @@ class TestMeasurementImage(models.Model):
     md5sum  = models.CharField(max_length=36, unique=True, blank=False)
     data    = models.TextField(null=False, blank=False)
 
+    def as_value(self):
+        return {
+            'type': 'image',
+            'data': self.data
+        }
+
     def save(self, *args, **kwargs):
         if not self.pk:
             md5 = hashlib.md5()
@@ -485,6 +514,16 @@ class TestMeasurementImage(models.Model):
 
 class TestMeasurementTimeSeries(models.Model):
     md5sum = models.CharField(max_length=32, unique=True, editable=False)
+
+    def as_value(self):
+        points = list(self.points.all())
+        return {
+            'type': 'timeseries',
+            'data': {
+                'x': [point.x for point in points],
+                'y': [point.y for point in points],
+            },
+        }
 
     @staticmethod
     def _normalize_axis(values, axis):
@@ -574,9 +613,11 @@ class TestMeasurement(models.Model):
 
     data_value      = models.JSONField(null=True, validators=[JSONSchemaValidator(schema=_value_json_schema)])
     image_value     = models.ForeignKey(TestMeasurementImage, on_delete=models.PROTECT, null=True, related_name='value_measurements')
+    time_series_value = models.ForeignKey(TestMeasurementTimeSeries, on_delete=models.PROTECT, null=True, related_name='value_measurements')
 
     data_reference  = models.JSONField(null=True, validators=[JSONSchemaValidator(schema=_value_json_schema)])
     image_reference = models.ForeignKey(TestMeasurementImage, on_delete=models.PROTECT, null=True, related_name='reference_measurements')
+    time_series_reference = models.ForeignKey(TestMeasurementTimeSeries, on_delete=models.PROTECT, null=True, related_name='reference_measurements')
 
     required_project_membership_role = {
         'view'   : 'guest',
@@ -586,15 +627,17 @@ class TestMeasurement(models.Model):
     }
 
     def get_value(self):
+        if self.time_series_value is not None:
+            return self.time_series_value.as_value()
         if self.image_value is not None:
-            return {'type': 'image',
-                    'data': self.image_value.data}
+            return self.image_value.as_value()
         return self.data_value
 
     def get_reference(self):
+        if self.time_series_reference is not None:
+            return self.time_series_reference.as_value()
         if self.image_reference is not None:
-            return {'type': 'image',
-                    'data': self.image_reference.data}
+            return self.image_reference.as_value()
         return self.data_reference
 
 class ReferenceSet(models.Model):
@@ -685,11 +728,13 @@ class TestReferenceMeasurement(models.Model):
 
     data_value = models.JSONField(null=True, validators=[JSONSchemaValidator(schema=_value_json_schema_2)])
     image_value = models.ForeignKey(TestMeasurementImage, on_delete=models.PROTECT, null=True, related_name='test_reference_measurements')
+    time_series_value = models.ForeignKey(TestMeasurementTimeSeries, on_delete=models.PROTECT, null=True, related_name='test_reference_measurements')
 
     def get_value(self):
+        if self.time_series_value is not None:
+            return self.time_series_value.as_value()
         if self.image_value is not None:
-            return {'type': 'image',
-                    'data': self.image_value.data}
+            return self.image_value.as_value()
         return self.data_value
 
     class Meta:
