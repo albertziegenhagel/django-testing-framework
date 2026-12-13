@@ -28,9 +28,9 @@
 
 const initialTestMeasurementsData =  {{ test_result.measurements | measurements_to_js_dict }};
 {% if test_reference is not None %}
-const initialTestReferencesData = {{ test_reference.measurements.all | reference_measurements_to_js_dict }};
+const initialTestRefMeasurementsData = {{ test_reference.measurements.all | reference_measurements_to_js_dict }};
 {% else %}
-const initialTestReferencesData = {};
+const initialTestRefMeasurementsData = {};
 {% endif %}
 
 function onReferenceUpdateButton() {
@@ -58,7 +58,7 @@ $('document').ready(function(){
         "{{ test_result.submission.project.slug }}",
         {{ test_result.id }},
         initialTestMeasurementsData,
-        initialTestReferencesData,
+        initialTestRefMeasurementsData,
         {% if test_reference_permissions.add or test_reference_permissions.change %}
         true
         {% else %}
