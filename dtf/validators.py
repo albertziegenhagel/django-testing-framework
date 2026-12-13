@@ -8,6 +8,7 @@ from django.utils.deconstruct import deconstructible
 class JSONSchemaValidator:
 
     def __init__(self, schema):
+        self.schema = schema
         validator_cls = jsonschema.validators.validator_for(schema)
         validator_cls.check_schema(schema)
         self.json_validator = validator_cls(schema)

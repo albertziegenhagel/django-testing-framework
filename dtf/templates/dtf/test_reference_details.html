@@ -1,9 +1,11 @@
 {% extends 'dtf/page_with_two_sidebars.html' %}
 
 {% load static %}
-{% load dtf.custom_filters %}
 
 {% block head %}
+    <script src="{% static 'dtf/echarts.min.js' %}"></script>
+    <script src="{% static 'dtf/duration.js' %}"></script>
+    <script src="{% static 'dtf/test_result_value.js' %}"></script>
     <script src="{% static 'dtf/list.min.js' %}"></script>
 {% endblock %}
 
@@ -79,19 +81,27 @@
     </thead>
     <tbody class="list">
     {% for entry in test_reference.measurements.all %}
+        {% with value=entry.get_value %}
         <tr>
             <td class="name name-filter">
                 {{ entry.name }}
             </td>
             <td class="value value-filter">
-                {{ entry|as_measurement_entry:test_reference.reference_set.project }}
+                <span class="reference-measurement-value"
+                      data-project-slug="{{ test_reference.reference_set.project.slug }}"
+                      data-source="{{ entry.source_id|default_if_none:'' }}">
+                    {{ value|json_script:forloop.counter }}
+                </span>
             </td>
         </tr>
+        {% endwith %}
     {% endfor %}
     </tbody>
 </table>
 
 <script>
+renderReferenceMeasurementValues(document.querySelector('#test-references'));
+
 var options = {
     valueNames: [ 'name-filter', 'value-filter' ]
 };

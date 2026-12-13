@@ -2,10 +2,12 @@
 Module containing all database definitions
 """
 import collections
-import json
 import hashlib
+import json
+import math
 
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
 from django.utils import timezone
 from django.contrib.auth.models import User
 
@@ -42,7 +44,8 @@ _value_json_schema = {
                     'string',
                     'duration',
                     'ndarray',
-                    'image'
+                    'image',
+                    'timeseries',
                 ]
             },
         },
@@ -115,6 +118,28 @@ _value_json_schema = {
                 'properties': {'data': {'type': 'string',
                                         'contentEncoding': 'base64',
                                         'contentMediaType': 'image/png'}}
+            }
+        },
+        {
+            'if': {
+                'properties': {'type': {'const': 'timeseries'}}
+            },
+            'then': {
+                'properties': {'data': {
+                    'type': 'object',
+                    'properties': {
+                        'x': {
+                            'type': 'array',
+                            'items': {'type': 'number'}
+                        },
+                        'y': {
+                            'type': 'array',
+                            'items': {'type': 'number'}
+                        }
+                    },
+                    'required': ['x', 'y'],
+                    'additionalProperties': False
+                }}
             }
         },
     ],
@@ -474,12 +499,109 @@ class TestMeasurementImage(models.Model):
     md5sum  = models.CharField(max_length=36, unique=True, blank=False)
     data    = models.TextField(null=False, blank=False)
 
+    def as_value(self):
+        return {
+            'type': 'image',
+            'data': self.data
+        }
+
     def save(self, *args, **kwargs):
         if not self.pk:
             md5 = hashlib.md5()
             md5.update(self.data.encode('utf-8'))
             self.md5sum = md5.hexdigest()
         super().save(*args, **kwargs)
+
+class TestMeasurementTimeSeries(models.Model):
+    md5sum = models.CharField(max_length=32, unique=True, editable=False)
+
+    def as_value(self):
+        points = list(self.points.all())
+        return {
+            'type': 'timeseries',
+            'data': {
+                'x': [point.x for point in points],
+                'y': [point.y for point in points],
+            },
+        }
+
+    @staticmethod
+    def _normalize_axis(values, axis):
+        normalized = []
+        for position, value in enumerate(values):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValidationError(f"{axis}[{position}] must be an integer or float.")
+            try:
+                value = float(value)
+            except OverflowError as error:
+                raise ValidationError(f"{axis}[{position}] is outside the supported range.") from error
+            if not math.isfinite(value):
+                raise ValidationError(f"{axis}[{position}] must be finite.")
+            normalized.append(value)
+        return normalized
+
+    @classmethod
+    def get_or_create_from_values(cls, x_values, y_values):
+        try:
+            x_values = list(x_values)
+            y_values = list(y_values)
+        except TypeError as error:
+            raise ValidationError("X and Y values must be iterable.") from error
+
+        if len(x_values) != len(y_values):
+            raise ValidationError("X and Y values must have the same length.")
+
+        x_values = cls._normalize_axis(x_values, "x")
+        y_values = cls._normalize_axis(y_values, "y")
+        points = list(zip(x_values, y_values))
+        content = json.dumps(points, separators=(",", ":"), allow_nan=False)
+        md5sum = hashlib.md5(content.encode("utf-8")).hexdigest()
+
+        with transaction.atomic():
+            time_series, created = cls.objects.get_or_create(md5sum=md5sum)
+            if created:
+                TestMeasurementTimeSeriesPoint.objects.bulk_create([
+                    TestMeasurementTimeSeriesPoint(
+                        time_series=time_series,
+                        position=position,
+                        x=x,
+                        y=y,
+                    )
+                    for position, (x, y) in enumerate(points)
+                ])
+            else:
+                stored_points = list(
+                    time_series.points.order_by("position").values_list("x", "y")
+                )
+                stored_content = json.dumps(
+                    stored_points,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                )
+                if stored_content != content:
+                    raise ValidationError("Time-series MD5 hash collision.")
+
+        return time_series, created
+
+class TestMeasurementTimeSeriesPoint(models.Model):
+    time_series = models.ForeignKey(
+        TestMeasurementTimeSeries,
+        on_delete=models.CASCADE,
+        null=False,
+        related_name='points',
+    )
+    position = models.PositiveIntegerField()
+    x = models.FloatField(null=False)
+    y = models.FloatField(null=False)
+
+    class Meta:
+        ordering = ['position']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['time_series', 'position'],
+                name='unique_series_point_order',
+            )
+        ]
 
 class TestMeasurement(models.Model):
     name = models.CharField(max_length=100, blank=False, db_index=True)
@@ -491,9 +613,11 @@ class TestMeasurement(models.Model):
 
     data_value      = models.JSONField(null=True, validators=[JSONSchemaValidator(schema=_value_json_schema)])
     image_value     = models.ForeignKey(TestMeasurementImage, on_delete=models.PROTECT, null=True, related_name='value_measurements')
+    time_series_value = models.ForeignKey(TestMeasurementTimeSeries, on_delete=models.PROTECT, null=True, related_name='value_measurements')
 
     data_reference  = models.JSONField(null=True, validators=[JSONSchemaValidator(schema=_value_json_schema)])
     image_reference = models.ForeignKey(TestMeasurementImage, on_delete=models.PROTECT, null=True, related_name='reference_measurements')
+    time_series_reference = models.ForeignKey(TestMeasurementTimeSeries, on_delete=models.PROTECT, null=True, related_name='reference_measurements')
 
     required_project_membership_role = {
         'view'   : 'guest',
@@ -503,15 +627,17 @@ class TestMeasurement(models.Model):
     }
 
     def get_value(self):
+        if self.time_series_value is not None:
+            return self.time_series_value.as_value()
         if self.image_value is not None:
-            return {'type': 'image',
-                    'data': self.image_value.data}
+            return self.image_value.as_value()
         return self.data_value
 
     def get_reference(self):
+        if self.time_series_reference is not None:
+            return self.time_series_reference.as_value()
         if self.image_reference is not None:
-            return {'type': 'image',
-                    'data': self.image_reference.data}
+            return self.image_reference.as_value()
         return self.data_reference
 
 class ReferenceSet(models.Model):
@@ -602,11 +728,13 @@ class TestReferenceMeasurement(models.Model):
 
     data_value = models.JSONField(null=True, validators=[JSONSchemaValidator(schema=_value_json_schema_2)])
     image_value = models.ForeignKey(TestMeasurementImage, on_delete=models.PROTECT, null=True, related_name='test_reference_measurements')
+    time_series_value = models.ForeignKey(TestMeasurementTimeSeries, on_delete=models.PROTECT, null=True, related_name='test_reference_measurements')
 
     def get_value(self):
+        if self.time_series_value is not None:
+            return self.time_series_value.as_value()
         if self.image_value is not None:
-            return {'type': 'image',
-                    'data': self.image_value.data}
+            return self.image_value.as_value()
         return self.data_value
 
     class Meta:

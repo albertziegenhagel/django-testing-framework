@@ -1,7 +1,32 @@
 
+function hasTimeSeriesValue(values) {
+    return Object.values(values).some(value => value?.type === 'timeseries');
+}
+
+function supportsMeasurementHistory(value) {
+    return ['duration', 'integer', 'float'].includes(value?.type);
+}
+
+function createTimeSeriesChartButton(measurementName, values) {
+    return $('<button>')
+        .attr('type', 'button')
+        .attr('class', 'btn btn-outline-dark dtf-btn-xs me-1 time-series-chart-button')
+        .attr('title', 'Compare time-series values')
+        .attr('aria-label', `Compare time-series values for ${measurementName}`)
+        .data('timeSeriesValues', values)
+        .on('click', function () {
+            showTestMeasurementTimeSeries(
+                measurementName,
+                $(this).data('timeSeriesValues'),
+            );
+        })
+        .append($('<i>').attr('class', 'bi bi-arrows-angle-expand'));
+}
+
 function buildResultsTable(projectSlug, testId, measurements, refMeasurements, canUpdate) {
     let tableBody = $("#resultsTable").find('tbody');
 
+    disposeTimeSeriesPreviews(tableBody[0]);
     tableBody.empty();
 
     measurements.forEach(function (measurement, resultIndex) {
@@ -9,6 +34,29 @@ function buildResultsTable(projectSlug, testId, measurements, refMeasurements, c
         let refMeasurement = refMeasurements[measurement['name']];
         if(refMeasurement === undefined || refMeasurement === null) {
             refMeasurement = {value: null, source: null};
+        }
+
+        const timeSeriesValues = {
+            'Result': measurement['value'],
+            'Reference on submission': measurement['reference'],
+            'Global reference': refMeasurement['value'],
+        };
+        const measurementActions = $('<div>')
+            .attr('class', 'ms-auto measurement-actions');
+        if (supportsMeasurementHistory(measurement['value'])) {
+            measurementActions.append($('<a>')
+                .attr('class', 'btn btn-outline-dark dtf-btn-xs me-1')
+                .attr('href', `/${projectSlug}/tests/${testId}/history?measurement_name=${measurement['name']}`)
+                .attr('title', 'View measurement history')
+                .append($('<i>')
+                    .attr('class', 'bi bi-graph-up')
+                )
+            );
+        }
+        if (hasTimeSeriesValue(timeSeriesValues)) {
+            measurementActions.append(
+                createTimeSeriesChartButton(measurement['name'], timeSeriesValues)
+            );
         }
 
         let row = $('<tr>')
@@ -25,16 +73,7 @@ function buildResultsTable(projectSlug, testId, measurements, refMeasurements, c
                         .attr('class', 'name-filter')
                         .text(measurement['name'])
                     )
-                    .append($('<div>')
-                        .attr('class', 'ms-auto')
-                        .append($('<a>')
-                            .attr('class', 'btn btn-outline-dark dtf-btn-xs me-1')
-                            .attr('href', `/${projectSlug}/tests/${testId}/history?measurement_name=${measurement['name']}`)
-                            .append($('<i>')
-                                .attr('class', 'bi bi-graph-up')
-                            )
-                        )
-                    )
+                    .append(measurementActions)
                 )
             )
             .append($('<td>')
@@ -65,6 +104,8 @@ function buildResultsTable(projectSlug, testId, measurements, refMeasurements, c
         tableBody.append(row);
     });
 
+    initializeTimeSeriesPreviews(tableBody[0]);
+
     $('#resultsTable')
         .off('change', '[id=updateReferenceCheckbox]')
         .on('change', '[id=updateReferenceCheckbox]', updateReferenceUpdateButtonState);
@@ -94,11 +135,31 @@ function updateResultsTableReferences(projectSlug, testResults, refMeasurements)
         if(refMeasurement === undefined || refMeasurement === null) {
             refMeasurement = {value: null, source: null};
         }
+        const timeSeriesValues = {
+            'Result': testResult['value'],
+            'Reference on submission': testResult['reference'],
+            'Global reference': refMeasurement['value'],
+        };
 
         let globalReferenceData = $(tr).find('#tableDataGlobalReference').first();
 
+        disposeTimeSeriesPreviews(globalReferenceData[0]);
         globalReferenceData.empty();
         globalReferenceData.append(renderTestResultValue(projectSlug, refMeasurement['value'], refMeasurement['source']));
+        initializeTimeSeriesPreviews(globalReferenceData[0]);
+
+        const chartButton = $(tr).find('.time-series-chart-button').first();
+        if (hasTimeSeriesValue(timeSeriesValues)) {
+            if (chartButton.length) {
+                chartButton.data('timeSeriesValues', timeSeriesValues);
+            } else {
+                $(tr).find('.measurement-actions').first().append(
+                    createTimeSeriesChartButton(testResult['name'], timeSeriesValues)
+                );
+            }
+        } else {
+            chartButton.remove();
+        }
     });
 }
 

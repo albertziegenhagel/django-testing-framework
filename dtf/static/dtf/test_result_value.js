@@ -1,4 +1,167 @@
 
+let activeTimeSeriesChart = null;
+let activeTimeSeriesValues = null;
+
+function getTimeSeriesPoints(value) {
+    const xValues = value.data?.x;
+    const yValues = value.data?.y;
+    if (!Array.isArray(xValues) || !Array.isArray(yValues) || xValues.length !== yValues.length) {
+        throw new Error('Invalid time-series value.');
+    }
+
+    return xValues.map((x, index) => {
+        const y = yValues[index];
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+            throw new Error('Time-series coordinates must be finite numbers.');
+        }
+        return [x, y];
+    });
+}
+
+function buildTimeSeriesChartOption(value) {
+    const series = Object.entries(value)
+        .filter(([, measurementValue]) => measurementValue?.type === 'timeseries')
+        .map(([name, measurementValue]) => {
+            const points = getTimeSeriesPoints(measurementValue);
+            return {
+                name,
+                type: 'line',
+                data: points,
+                showSymbol: points.length <= 100,
+                symbolSize: 6,
+            };
+        });
+
+    if (series.length === 0) {
+        throw new Error('At least one time-series value is required.');
+    }
+
+    return {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0 },
+        grid: { left: 60, right: 24, top: 36, bottom: 60 },
+        xAxis: {
+            type: 'value',
+            name: 'X',
+            nameLocation: 'middle',
+            nameGap: 32,
+        },
+        yAxis: {
+            type: 'value',
+            name: 'Y',
+            nameLocation: 'middle',
+            nameGap: 42,
+        },
+        dataZoom: [
+            { type: 'inside' },
+            { type: 'slider', xAxisIndex: 0 },
+        ],
+        series,
+    };
+}
+
+function buildTimeSeriesPreviewOption(value) {
+    const points = getTimeSeriesPoints(value);
+    return {
+        animation: false,
+        grid: { left: 3, right: 3, top: 3, bottom: 3 },
+        tooltip: { show: false },
+        xAxis: {
+            type: 'value',
+            axisLine: { show: true },
+            axisTick: { show: true, length: 3 },
+            axisLabel: { show: true, margin: 4 },
+            splitLine: { show: false },
+        },
+        yAxis: {
+            type: 'value',
+            axisLine: { show: true },
+            axisTick: { show: true, length: 3 },
+            axisLabel: { show: true, margin: 4 },
+            splitLine: { show: false },
+        },
+        series: [{
+            type: 'line',
+            data: points,
+            showSymbol: points.length === 1,
+        }],
+    };
+}
+
+function renderTimeSeriesPreview(value) {
+    return $('<div>')
+        .attr('class', 'time-series-preview')
+        .attr('aria-hidden', 'true')
+        .data('timeSeriesValue', value);
+}
+
+function initializeTimeSeriesPreview(preview) {
+    const value = $(preview).data('timeSeriesValue');
+    if (value === undefined) {
+        throw new Error('Time-series preview is missing its value.');
+    }
+
+    const option = buildTimeSeriesPreviewOption(value);
+    if (option.series[0].data.length === 0) {
+        return;
+    }
+
+    const existingChart = echarts.getInstanceByDom(preview);
+    if (existingChart) {
+        existingChart.setOption(option);
+        existingChart.resize();
+        return;
+    }
+
+    const chart = echarts.init(preview, null, { renderer: 'svg' });
+    chart.setOption(option);
+}
+
+function initializeTimeSeriesPreviews(container) {
+    container.querySelectorAll('.time-series-preview').forEach(initializeTimeSeriesPreview);
+}
+
+function disposeTimeSeriesPreviews(container) {
+    container.querySelectorAll('.time-series-preview').forEach(preview => {
+        echarts.getInstanceByDom(preview)?.dispose();
+    });
+}
+
+function showTestMeasurementTimeSeries(measurementName, values) {
+    activeTimeSeriesValues = values;
+    document.getElementById('timeSeriesChartModalLabel').textContent =
+        `${measurementName} time series`;
+    const modal = document.getElementById('timeSeriesChartModal');
+    bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
+document.addEventListener('shown.bs.modal', event => {
+    if (event.target.id !== 'timeSeriesChartModal' || activeTimeSeriesValues === null) {
+        return;
+    }
+
+    const chartElement = document.getElementById('timeSeriesChart');
+    activeTimeSeriesChart = echarts.init(chartElement);
+    activeTimeSeriesChart.setOption(buildTimeSeriesChartOption(activeTimeSeriesValues));
+});
+
+document.addEventListener('hidden.bs.modal', event => {
+    if (event.target.id !== 'timeSeriesChartModal') {
+        return;
+    }
+
+    activeTimeSeriesChart?.dispose();
+    activeTimeSeriesChart = null;
+    activeTimeSeriesValues = null;
+});
+
+window.addEventListener('resize', () => {
+    activeTimeSeriesChart?.resize();
+    document.querySelectorAll('.time-series-preview').forEach(preview => {
+        echarts.getInstanceByDom(preview)?.resize();
+    });
+});
+
 function renderTestResultValueData(value) {
     if(value === undefined || value === null) {
         return "N/A";
@@ -69,7 +232,27 @@ function renderTestResultValueData(value) {
 }
 
 function renderTestResultValue(project_slug, value, source) {
-    valueHtml = renderTestResultValueData(value)
+    if (value?.type === 'timeseries') {
+        const hasSource = source !== undefined && source !== null;
+        const preview = $('<span>')
+            .attr(
+                'class',
+                hasSource
+                    ? 'time-series-value-preview'
+                    : 'time-series-value-preview time-series-value-preview-unlinked',
+            )
+            .append(renderTimeSeriesPreview(value));
+
+        if (hasSource) {
+            return $('<a>')
+                .attr('href', `/${project_slug}/tests/${source}`)
+                .attr('class', 'time-series-source-link')
+                .append(preview);
+        }
+        return preview;
+    }
+
+    const valueHtml = renderTestResultValueData(value);
 
     if(source === undefined || source === null) {
         return valueHtml;
@@ -77,6 +260,32 @@ function renderTestResultValue(project_slug, value, source) {
     else {
         return $('<a>')
             .attr('href', `/${project_slug}/tests/${source}`)
+            .attr('class', 'ref_link')
             .append(valueHtml);
     }
+}
+
+function renderReferenceMeasurementValues(container) {
+    container.querySelectorAll('.reference-measurement-value').forEach(element => {
+        const valueElement = element.querySelector('script[type="application/json"]');
+        if (valueElement === null) {
+            throw new Error('Reference measurement value is missing its JSON data.');
+        }
+
+        const storedValue = JSON.parse(valueElement.textContent);
+        const value = storedValue !== null
+            && typeof storedValue === 'object'
+            && 'data' in storedValue
+            && 'type' in storedValue
+            ? storedValue
+            : { type: 'string', data: 'None' };
+        const rendered = renderTestResultValue(
+            element.dataset.projectSlug,
+            value,
+            element.dataset.source || null,
+        );
+        $(element).replaceWith(rendered);
+    });
+
+    initializeTimeSeriesPreviews(container);
 }

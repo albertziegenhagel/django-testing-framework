@@ -113,6 +113,140 @@
         }
     },
     {
+        "model": "dtf.testmeasurementtimeseries",
+        "pk": 1,
+        "fields": {
+            "md5sum": "c916e40ddaab4e6813aea870ab4e6bc3"
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseries",
+        "pk": 2,
+        "fields": {
+            "md5sum": "73c0ba03ea318c25d3e247eb78fa05cd"
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 1,
+        "fields": {
+            "time_series": 1,
+            "position": 0,
+            "x": 0.0,
+            "y": 10.0
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 2,
+        "fields": {
+            "time_series": 1,
+            "position": 1,
+            "x": 1.0,
+            "y": 6.1
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 3,
+        "fields": {
+            "time_series": 1,
+            "position": 2,
+            "x": 2.0,
+            "y": 3.7
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 4,
+        "fields": {
+            "time_series": 1,
+            "position": 3,
+            "x": 3.0,
+            "y": 2.2
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 5,
+        "fields": {
+            "time_series": 1,
+            "position": 4,
+            "x": 4.0,
+            "y": 1.3
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 6,
+        "fields": {
+            "time_series": 1,
+            "position": 5,
+            "x": 5.0,
+            "y": 0.8
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 7,
+        "fields": {
+            "time_series": 2,
+            "position": 0,
+            "x": 0.0,
+            "y": 10.0
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 8,
+        "fields": {
+            "time_series": 2,
+            "position": 1,
+            "x": 1.0,
+            "y": 6.8
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 9,
+        "fields": {
+            "time_series": 2,
+            "position": 2,
+            "x": 2.0,
+            "y": 4.4
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 10,
+        "fields": {
+            "time_series": 2,
+            "position": 3,
+            "x": 3.0,
+            "y": 3.0
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 11,
+        "fields": {
+            "time_series": 2,
+            "position": 4,
+            "x": 4.0,
+            "y": 2.1
+        }
+    },
+    {
+        "model": "dtf.testmeasurementtimeseriespoint",
+        "pk": 12,
+        "fields": {
+            "time_series": 2,
+            "position": 5,
+            "x": 5.0,
+            "y": 1.5
+        }
+    },
+    {
         "model": "dtf.testmeasurement",
         "pk": 1,
         "fields": {
@@ -400,6 +534,38 @@
         }
     },
     {
+        "model": "dtf.testmeasurement",
+        "pk": 17,
+        "fields": {
+            "name": "convergence",
+            "status": "UK",
+            "test_result": 1,
+            "reference_source": null,
+            "data_value": null,
+            "image_value": null,
+            "time_series_value": 1,
+            "data_reference": null,
+            "image_reference": null,
+            "time_series_reference": null
+        }
+    },
+    {
+        "model": "dtf.testmeasurement",
+        "pk": 18,
+        "fields": {
+            "name": "convergence",
+            "status": "SU",
+            "test_result": 2,
+            "reference_source": 1,
+            "data_value": null,
+            "image_value": null,
+            "time_series_value": 2,
+            "data_reference": null,
+            "image_reference": null,
+            "time_series_reference": 1
+        }
+    },
+    {
         "model": "dtf.testreferencemeasurement",
         "pk": 1,
         "fields": {
@@ -506,6 +672,18 @@
                 "type": "duration"
             },
             "image_value": null
+        }
+    },
+    {
+        "model": "dtf.testreferencemeasurement",
+        "pk": 9,
+        "fields": {
+            "name": "convergence",
+            "test_reference": 1,
+            "source": 1,
+            "data_value": null,
+            "image_value": null,
+            "time_series_value": 1
         }
     }
 ]

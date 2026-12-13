@@ -236,7 +236,15 @@ class ProjectTestResultMeasurementList(generics.ListCreateAPIView, ProjectAPIVie
         name = self.request.query_params.get('name')
         if name is not None:
             measurements = measurements.filter(name=name)
-        return measurements
+        return measurements.select_related(
+            'image_value',
+            'image_reference',
+            'time_series_value',
+            'time_series_reference',
+        ).prefetch_related(
+            'time_series_value__points',
+            'time_series_reference__points',
+        )
 
     def create(self, request, *args, **kwargs):
         request.data['test_result'] = get_child_or_404(TestResult.objects.filter(submission__project__id=self.get_project().id), pk=self.kwargs['test_id']).id
@@ -249,7 +257,15 @@ class ProjectTestResultMeasurementDetail(generics.RetrieveUpdateDestroyAPIView, 
 
     def get_queryset(self):
         test_result = get_child_or_404(TestResult.objects.filter(submission__project__id=self.get_project().id), pk=self.kwargs['test_id'])
-        return test_result.measurements.all()
+        return test_result.measurements.all().select_related(
+            'image_value',
+            'image_reference',
+            'time_series_value',
+            'time_series_reference',
+        ).prefetch_related(
+            'time_series_value__points',
+            'time_series_reference__points',
+        )
 
 #
 # Project Submission Test API endpoints
@@ -325,7 +341,12 @@ class ProjectReferenceSetTestReferenceList(generics.ListCreateAPIView, ProjectAP
 
     def get_queryset(self):
         reference_set = get_child_or_404(self.get_project().reference_sets, pk=self.kwargs['reference_id'])
-        return reference_set.test_references.filter(**self.request.query_params.dict()).order_by('-pk')
+        return reference_set.test_references.filter(
+            **self.request.query_params.dict()
+        ).order_by('-pk').prefetch_related(
+            'measurements__image_value',
+            'measurements__time_series_value__points',
+        )
 
     def create(self, request, *args, **kwargs):
         request.data['reference_set'] = get_child_or_404(self.get_project().reference_sets, pk=self.kwargs['reference_id']).id
@@ -341,7 +362,10 @@ class ProjectReferenceSetTestReferenceDetail(generics.RetrieveUpdateDestroyAPIVi
 
     def get_queryset(self):
         reference_set = get_child_or_404(self.get_project().reference_sets, pk=self.kwargs['reference_id'])
-        return reference_set.test_references.all()
+        return reference_set.test_references.all().prefetch_related(
+            'measurements__image_value',
+            'measurements__time_series_value__points',
+        )
 
     def update(self, request, *args, **kwargs):
         try:
