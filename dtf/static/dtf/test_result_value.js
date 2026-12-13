@@ -260,6 +260,32 @@ function renderTestResultValue(project_slug, value, source) {
     else {
         return $('<a>')
             .attr('href', `/${project_slug}/tests/${source}`)
+            .attr('class', 'ref_link')
             .append(valueHtml);
     }
+}
+
+function renderReferenceMeasurementValues(container) {
+    container.querySelectorAll('.reference-measurement-value').forEach(element => {
+        const valueElement = element.querySelector('script[type="application/json"]');
+        if (valueElement === null) {
+            throw new Error('Reference measurement value is missing its JSON data.');
+        }
+
+        const storedValue = JSON.parse(valueElement.textContent);
+        const value = storedValue !== null
+            && typeof storedValue === 'object'
+            && 'data' in storedValue
+            && 'type' in storedValue
+            ? storedValue
+            : { type: 'string', data: 'None' };
+        const rendered = renderTestResultValue(
+            element.dataset.projectSlug,
+            value,
+            element.dataset.source || null,
+        );
+        $(element).replaceWith(rendered);
+    });
+
+    initializeTimeSeriesPreviews(container);
 }

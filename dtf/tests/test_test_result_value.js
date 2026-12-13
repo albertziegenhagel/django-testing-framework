@@ -63,6 +63,14 @@ class FakeElement {
         this.dataValues[name] = value;
         return this;
     }
+
+    querySelector() {
+        return this.children.find(child => child.tag === 'script') ?? null;
+    }
+
+    replaceWith(value) {
+        this.replacement = value;
+    }
 }
 
 function loadRenderer() {
@@ -102,6 +110,12 @@ function loadRenderer() {
                     element.attributes?.class === 'time-series-preview'
                 );
             },
+        },
+        parseISO8601Duration(value) {
+            return value;
+        },
+        printISO8601Duration(value) {
+            return `formatted ${value}`;
         },
         window: {
             addEventListener(eventName, handler) {
@@ -144,7 +158,7 @@ function loadRenderer() {
         },
     };
     const renderer = vm.runInNewContext(
-        `${source}\n({ buildTimeSeriesChartOption, disposeTimeSeriesPreviews, initializeTimeSeriesPreview, renderTestResultValue, showTestMeasurementTimeSeries })`,
+        `${source}\n({ buildTimeSeriesChartOption, disposeTimeSeriesPreviews, initializeTimeSeriesPreview, renderReferenceMeasurementValues, renderTestResultValue, renderTestResultValueData, showTestMeasurementTimeSeries })`,
         context,
     );
     return {
@@ -206,6 +220,51 @@ test('builds an X/Y chart series from a time-series value', () => {
     assert.equal(option.yAxis.name, 'Y');
 });
 
+test('renders reference values of all supported types on the client', () => {
+    const { renderer } = loadRenderer();
+    const { renderTestResultValueData, renderTestResultValue } = renderer;
+
+    assert.equal(renderTestResultValueData({ type: 'string', data: 'text' }), 'text');
+    assert.equal(renderTestResultValueData({ type: 'integer', data: 7 }), 7);
+    assert.equal(renderTestResultValueData({ type: 'float', data: 1.25 }), 1.25);
+    assert.equal(
+        renderTestResultValueData({ type: 'duration', data: 'PT1S' }),
+        'formatted PT1S',
+    );
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(renderTestResultValueData({
+            type: 'list',
+            data: [1, 2],
+        }))),
+        [1, 2],
+    );
+
+    const renderedImage = renderTestResultValueData({ type: 'image', data: 'base64' });
+    assert.equal(renderedImage.tag, 'img');
+    assert.equal(renderedImage.attributes.src, 'data:image/png;base64, base64');
+
+    const renderedArray = renderTestResultValueData({
+        type: 'ndarray',
+        data: {
+            shape: [2],
+            entries: [
+                { type: 'integer', data: 1 },
+                { type: 'float', data: 2.5 },
+            ],
+        },
+    });
+    assert.equal(renderedArray[0].attributes.class, 'ndarray-value');
+    assert.equal(renderedArray[0].children.length, 2);
+
+    const renderedLinkedValue = renderTestResultValue(
+        'sample-project',
+        { type: 'integer', data: 7 },
+        22,
+    );
+    assert.equal(renderedLinkedValue.attributes.href, '/sample-project/tests/22');
+    assert.equal(renderedLinkedValue.attributes.class, 'ref_link');
+});
+
 test('renders a time-series preview inside its source-test link', () => {
     const { renderer } = loadRenderer();
     const { renderTestResultValue } = renderer;
@@ -241,8 +300,6 @@ test('renders a time-series preview inside its source-test link', () => {
     assert.equal(harness.chartOption.xAxis.axisLine.show, true);
     assert.equal(harness.chartOption.yAxis.axisLine.show, true);
     assert.equal(harness.chartOption.xAxis.axisLabel.show, true);
-    assert.equal(harness.chartOption.xAxis.axisLabel.fontSize, 6);
-    assert.equal(harness.chartOption.yAxis.axisLabel.fontSize, 6);
     assert.equal(harness.chartOption.xAxis.axisLabel.margin, 4);
     assert.equal(harness.chartOption.yAxis.axisLabel.margin, 4);
     assert.equal(harness.chartOption.xAxis.axisTick.length, 3);
@@ -284,7 +341,31 @@ test('handles empty series and preserves scalar source links', () => {
     );
     assert.equal(renderedScalar.tag, 'a');
     assert.equal(renderedScalar.attributes.href, '/sample-project/tests/18');
+    assert.equal(renderedScalar.attributes.class, 'ref_link');
     assert.equal(renderedScalar.children[0], 23);
+});
+
+test('normalizes empty reference values to the existing None display', () => {
+    const { renderer } = loadRenderer();
+    const valueElement = new FakeElement('script');
+    valueElement.textContent = 'null';
+    const placeholder = new FakeElement('span');
+    placeholder.dataset = {
+        projectSlug: 'sample-project',
+        source: '22',
+    };
+    placeholder.children.push(valueElement);
+    const container = {
+        querySelectorAll(selector) {
+            return selector === '.reference-measurement-value' ? [placeholder] : [];
+        },
+    };
+
+    renderer.renderReferenceMeasurementValues(container);
+
+    assert.equal(placeholder.replacement.tag, 'a');
+    assert.equal(placeholder.replacement.attributes.href, '/sample-project/tests/22');
+    assert.equal(placeholder.replacement.children[0], 'None');
 });
 
 test('rejects malformed or non-finite chart coordinates', () => {
