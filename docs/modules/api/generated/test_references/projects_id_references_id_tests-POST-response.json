@@ -1,12 +1,12 @@
 {
     "reference_set": 1,
     "test_name": "New Test",
-    "id": 2,
+    "id": 3,
     "created": "2023-11-25T15:39:17.566513Z",
     "last_updated": "2023-11-25T15:39:17.566513Z",
     "measurements": [
         {
-            "id": 13,
+            "id": 15,
             "name": "runtime",
             "value": {
                 "data": "PT0.124356S",
@@ -15,7 +15,7 @@
             "source": 1
         },
         {
-            "id": 14,
+            "id": 16,
             "name": "Result1",
             "value": {
                 "data": 123,

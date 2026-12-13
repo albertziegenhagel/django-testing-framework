@@ -1,16 +1,16 @@
 {
     "name": "New Test",
-    "id": 4,
+    "id": 6,
     "created": "2026-11-22T19:04:24.190920Z",
     "last_updated": "2026-11-22T19:04:24.190920Z",
     "submission": 1,
-    "url": "http://dtf.example.com/demo-project/tests/4",
+    "url": "http://dtf.example.com/demo-project/tests/6",
     "status": "failed",
     "measurements": [
         {
             "name": "runtime",
-            "id": 17,
-            "test_result": 4,
+            "id": 21,
+            "test_result": 6,
             "status": "failed",
             "value": {
                 "data": "PT0.124356S",
