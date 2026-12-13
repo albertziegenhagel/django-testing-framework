@@ -1,21 +1,21 @@
 
-function buildResultsTable(projectSlug, testId, results, references, canUpdate) {
+function buildResultsTable(projectSlug, testId, measurements, refMeasurements, canUpdate) {
     let tableBody = $("#resultsTable").find('tbody');
 
     tableBody.empty();
 
-    results.forEach(function (result, resultIndex) {
+    measurements.forEach(function (measurement, resultIndex) {
 
-        let reference = references[result['name']];
-        if(reference === undefined || reference === null) {
-            reference = {value: null, source: null};
+        let refMeasurement = refMeasurements[measurement['name']];
+        if(refMeasurement === undefined || refMeasurement === null) {
+            refMeasurement = {value: null, source: null};
         }
 
         let row = $('<tr>')
             .attr('class', 'filtered-row')
             .attr('test-result-index', resultIndex)
             .append($('<td>')
-                .append(renderStatusBadge(result['status']))
+                .append(renderStatusBadge(measurement['status']))
             )
             .append($('<td>')
                 .attr('class', 'name')
@@ -23,13 +23,13 @@ function buildResultsTable(projectSlug, testId, results, references, canUpdate) 
                     .attr('class', 'd-flex')
                     .append($('<span>')
                         .attr('class', 'name-filter')
-                        .text(result['name'])
+                        .text(measurement['name'])
                     )
                     .append($('<div>')
                         .attr('class', 'ms-auto')
                         .append($('<a>')
                             .attr('class', 'btn btn-outline-dark dtf-btn-xs me-1')
-                            .attr('href', `/${projectSlug}/tests/${testId}/history?measurement_name=${result['name']}`)
+                            .attr('href', `/${projectSlug}/tests/${testId}/history?measurement_name=${measurement['name']}`)
                             .append($('<i>')
                                 .attr('class', 'bi bi-graph-up')
                             )
@@ -40,17 +40,17 @@ function buildResultsTable(projectSlug, testId, results, references, canUpdate) 
             .append($('<td>')
                 .attr('id', 'tableDataValue')
                 .attr('class', 'value value-filter')
-                .append(renderTestResultValue(projectSlug, result['value'], null))
+                .append(renderTestResultValue(projectSlug, measurement['value'], null))
             )
             .append($('<td>')
                 .attr('id', 'tableDataReferenceOnSubmission')
                 .attr('class', 'reference-on-submission reference-on-submission-filter')
-                .append(renderTestResultValue(projectSlug, result['reference'], result['reference_source']))
+                .append(renderTestResultValue(projectSlug, measurement['reference'], measurement['reference_source']))
             )
             .append($('<td>')
                 .attr('id', 'tableDataGlobalReference')
                 .attr('class', 'global-reference global-reference-filter')
-                .append(renderTestResultValue(projectSlug, reference['value'], reference['source']))
+                .append(renderTestResultValue(projectSlug, refMeasurement['value'], refMeasurement['source']))
             )
         if(canUpdate) {
             row.append($('<td>')
@@ -76,12 +76,12 @@ function updateReferenceUpdateButtonState() {
     $('#updateSelectedReferencesButton').prop('disabled', !hasSelectedReferences);
 }
 
-function updateResultsTableReferences(projectSlug, testResults, measurements) {
-    let references = {};
-    measurements.forEach(function (measurement) {
-        references[measurement['name']] = {
-            value: measurement['value'],
-            source: measurement['reference_source']
+function updateResultsTableReferences(projectSlug, testResults, refMeasurements) {
+    let measurementsByName = {};
+    refMeasurements.forEach(function (refMeasurement) {
+        measurementsByName[refMeasurement['name']] = {
+            value: refMeasurement['value'],
+            source: refMeasurement['source']
         };
     });
 
@@ -90,15 +90,15 @@ function updateResultsTableReferences(projectSlug, testResults, measurements) {
     resultsRows.each(function(index, tr) {
         const testResultIndex = tr.getAttribute('test-result-index');
         const testResult = testResults[testResultIndex];
-        let reference = references[testResult['name']];
-        if(reference === undefined || reference === null) {
-            reference = {value: null, source: null};
+        let refMeasurement = measurementsByName[testResult['name']];
+        if(refMeasurement === undefined || refMeasurement === null) {
+            refMeasurement = {value: null, source: null};
         }
 
         let globalReferenceData = $(tr).find('#tableDataGlobalReference').first();
 
         globalReferenceData.empty();
-        globalReferenceData.append(renderTestResultValue(projectSlug, reference['value'], reference['source']));
+        globalReferenceData.append(renderTestResultValue(projectSlug, refMeasurement['value'], refMeasurement['source']));
     });
 }
 
@@ -124,7 +124,7 @@ function uncheckAllBoxes(){
     updateReferenceUpdateButtonState();
 }
 
-function postReferenceUpdate(csrfToken, testName, testId, testResults, referenceSetId, testReferenceId, projectSlug){
+function postReferenceUpdate(csrfToken, testName, testId, testMeasurements, referenceSetId, testReferenceId, projectSlug){
     let data = {
         "test_name": testName,
         "default_source": testId,
@@ -137,10 +137,10 @@ function postReferenceUpdate(csrfToken, testName, testId, testResults, reference
         let checkBox = $(tr).find('#updateReferenceCheckbox')[0];
         if(checkBox.checked) {
             const testResultIndex = tr.getAttribute('test-result-index');
-            const testResult = testResults[testResultIndex];
+            const measurement = testMeasurements[testResultIndex];
             data["measurements"].push({
-                "name": testResult['name'],
-                "value": testResult['value']
+                "name": measurement['name'],
+                "value": measurement['value']
             });
         }
     });
@@ -169,7 +169,7 @@ function postReferenceUpdate(csrfToken, testName, testId, testResults, reference
                 type: 'success',
                 content: `Successfully updated ${updatedCount} references.`
             });
-            updateResultsTableReferences(projectSlug, testResults, result['measurements']);
+            updateResultsTableReferences(projectSlug, testMeasurements, result['measurements']);
             uncheckAllBoxes();
         },
         error: function(result) {
@@ -182,7 +182,7 @@ function postReferenceUpdate(csrfToken, testName, testId, testResults, reference
     });
 }
 
-function updateReferences(csrfToken, testName, testId, testResults, propertyValues, referenceSetId, testReferenceId, projectSlug) {
+function updateReferences(csrfToken, testName, testId, testMeasurements, propertyValues, referenceSetId, testReferenceId, projectSlug) {
     if(referenceSetId === null) {
         var data = {
             "property_values" : propertyValues
@@ -196,7 +196,7 @@ function updateReferences(csrfToken, testName, testId, testResults, propertyValu
             url: `/api/projects/${projectSlug}/references`,
             data: JSON.stringify(data),
             success: function(result) {
-                postReferenceUpdate(csrfToken, testName, testId, testResults, result.id, null, projectSlug);
+                postReferenceUpdate(csrfToken, testName, testId, testMeasurements, result.id, null, projectSlug);
             },
             error: function(result) {
                 $.toast({
@@ -208,6 +208,6 @@ function updateReferences(csrfToken, testName, testId, testResults, propertyValu
         });
     }
     else {
-        postReferenceUpdate(csrfToken, testName, testId, testResults, referenceSetId, testReferenceId, projectSlug)
+        postReferenceUpdate(csrfToken, testName, testId, testMeasurements, referenceSetId, testReferenceId, projectSlug)
     }
 }
