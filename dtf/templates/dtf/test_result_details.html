@@ -4,6 +4,7 @@
 {% load dtf.custom_filters %}
 
 {% block head %}
+    <script src="{% static 'dtf/echarts.min.js' %}"></script>
     <script src="{% static 'dtf/toast.js' %}"></script>
     <script src="{% static 'dtf/duration.js' %}"></script>
     <script src="{% static 'dtf/badge.js' %}"></script>
@@ -252,6 +253,16 @@ $('document').ready(function(){
 </div>
 
 <table id="resultsTable" class="table table-striped table-hover table-sm">
+    <colgroup>
+        <col class="results-status-column">
+        <col>
+        <col class="results-value-column">
+        <col class="results-value-column">
+        <col class="results-value-column">
+        {% if test_reference_permissions.add or test_reference_permissions.change %}
+        <col class="results-update-column">
+        {% endif %}
+    </colgroup>
     <thead>
     <tr>
         <th class="sort noselect fit" data-sort="status-filter">
@@ -292,6 +303,20 @@ $('document').ready(function(){
     </tbody>
 </table>
 
+</div>
+
+<div class="modal fade" id="timeSeriesChartModal" tabindex="-1" aria-labelledby="timeSeriesChartModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="timeSeriesChartModalLabel">Time series</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="timeSeriesChart" class="time-series-expanded-chart"></div>
+            </div>
+        </div>
+    </div>
 </div>
 
 {% if test_result_permissions.delete %}

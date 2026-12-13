@@ -103,6 +103,66 @@ a:hover.btn{
     line-height: 1;
 }
 
+.time-series-value-preview,
+.time-series-source-link {
+    display: block;
+    width: 100%;
+}
+
+.time-series-value-preview-unlinked,
+.time-series-value-preview-unlinked * {
+    cursor: default !important;
+}
+
+.time-series-preview {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+}
+
+.time-series-preview svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.time-series-preview svg path {
+    vector-effect: non-scaling-stroke;
+}
+
+.time-series-expanded-chart {
+    width: 100%;
+    height: 65vh;
+    min-height: 20rem;
+}
+
+#resultsTable {
+    table-layout: auto;
+}
+
+#resultsTable .results-status-column {
+    width: 1%;
+}
+
+#resultsTable .results-value-column {
+    width: 22%;
+}
+
+#resultsTable .results-update-column {
+    width: 1%;
+}
+
+#resultsTable .name .name-filter {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#resultsTable .name .measurement-actions {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
 /*
  * table
  */

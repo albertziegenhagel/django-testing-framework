@@ -9,6 +9,66 @@ const source = fs.readFileSync(
     'utf8',
 );
 
+class FakeElement {
+    constructor(tag) {
+        this.tag = tag;
+        this.attributes = {};
+        this.children = [];
+        this.handlers = {};
+        this.dataValues = {};
+    }
+
+    attr(name, value) {
+        this.attributes[name] = value;
+        return this;
+    }
+
+    append(value) {
+        this.children.push(value);
+        return this;
+    }
+
+    empty() {
+        this.children = [];
+        return this;
+    }
+
+    find() {
+        return this;
+    }
+
+    text(value) {
+        this.textContent = value;
+        return this;
+    }
+
+    on(eventName, handler) {
+        this.handlers[eventName] = handler;
+        return this;
+    }
+
+    off() {
+        return this;
+    }
+
+    prop() {
+        return this;
+    }
+
+    data(name, value) {
+        if (value === undefined) {
+            return this.dataValues[name];
+        }
+        this.dataValues[name] = value;
+        return this;
+    }
+
+    remove() {
+        this.removed = true;
+        return this;
+    }
+}
+
 test('preserves the source link when updating global references', () => {
     let renderedReference;
     const tableCell = {
@@ -17,6 +77,15 @@ test('preserves the source link when updating global references', () => {
         },
         append(value) {
             renderedReference = value;
+            return this;
+        },
+    };
+    const emptyCollection = {
+        length: 0,
+        first() {
+            return this;
+        },
+        remove() {
             return this;
         },
     };
@@ -34,17 +103,22 @@ test('preserves the source link when updating global references', () => {
             };
         }
         return {
-            find() {
-                return {
-                    first() {
-                        return tableCell;
-                    },
-                };
+            find(selector) {
+                if (selector === '#tableDataGlobalReference') {
+                    return {
+                        first() {
+                            return tableCell;
+                        },
+                    };
+                }
+                return emptyCollection;
             },
         };
     };
     const context = {
         $,
+        disposeTimeSeriesPreviews() {},
+        initializeTimeSeriesPreviews() {},
         renderTestResultValue: (projectSlug, value, sourceId) => ({
             projectSlug,
             value,
@@ -70,6 +144,101 @@ test('preserves the source link when updating global references', () => {
             projectSlug: 'project',
             value: { type: 'integer', data: 23 },
             sourceId: 42,
+        },
+    );
+});
+
+test('adds one row chart button carrying result and both reference values', () => {
+    const tableBody = new FakeElement('tbody');
+    let chartRequest;
+    const $ = selector => {
+        if (selector instanceof FakeElement) {
+            return selector;
+        }
+        if (selector === '#resultsTable') {
+            return {
+                find: () => tableBody,
+                off: () => ({
+                    on() {
+                        return this;
+                    },
+                }),
+            };
+        }
+        if (selector === '[id=updateReferenceCheckbox]:checked') {
+            return { length: 0 };
+        }
+        if (selector === '[id=updateReferenceCheckbox]') {
+            return { prop() {} };
+        }
+        const match = selector.match(/^<([a-z]+)>$/i);
+        return match ? new FakeElement(match[1]) : new FakeElement('unknown');
+    };
+    const timeSeries = label => ({
+        type: 'timeseries',
+        data: { x: [0, 1], y: [label, label + 1] },
+    });
+    const measurements = [
+        {
+            name: 'convergence',
+            status: 'SU',
+            value: timeSeries(1),
+            reference: timeSeries(2),
+            reference_source: 11,
+        },
+        {
+            name: 'runtime',
+            status: 'SU',
+            value: { type: 'float', data: 0.25 },
+            reference: null,
+            reference_source: null,
+        },
+    ];
+    const references = {
+        convergence: {
+            value: timeSeries(3),
+            source: 12,
+        },
+        runtime: {
+            value: { type: 'float', data: 0.2 },
+            source: 13,
+        },
+    };
+
+    vm.runInNewContext(
+        `${source}\nbuildResultsTable("project", 10, measurements, references, false);`,
+        {
+            $,
+            measurements,
+            references,
+            renderStatusBadge: () => new FakeElement('badge'),
+            renderTestResultValue: () => new FakeElement('rendered-value'),
+            showTestMeasurementTimeSeries: (name, values) => {
+                chartRequest = { name, values };
+            },
+            disposeTimeSeriesPreviews() {},
+            initializeTimeSeriesPreviews() {},
+            updateReferenceUpdateButtonState() {},
+        },
+    );
+
+    const nameActions = tableBody.children[0].children[1].children[0].children[1];
+    const chartButtons = nameActions.children.filter(child => child.tag === 'button');
+    assert.equal(chartButtons.length, 1);
+    chartButtons[0].handlers.click.call(chartButtons[0]);
+
+    const scalarNameActions = tableBody.children[1].children[1].children[0].children[1];
+    assert.equal(
+        scalarNameActions.children.filter(child => child.tag === 'button').length,
+        0,
+    );
+    assert.equal(chartRequest.name, 'convergence');
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(chartRequest.values)),
+        {
+            Result: measurements[0].value,
+            'Reference on submission': measurements[0].reference,
+            'Global reference': references.convergence.value,
         },
     );
 });
