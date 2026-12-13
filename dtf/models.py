@@ -2,10 +2,12 @@
 Module containing all database definitions
 """
 import collections
-import json
 import hashlib
+import json
+import math
 
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
 from django.utils import timezone
 from django.contrib.auth.models import User
 
@@ -480,6 +482,87 @@ class TestMeasurementImage(models.Model):
             md5.update(self.data.encode('utf-8'))
             self.md5sum = md5.hexdigest()
         super().save(*args, **kwargs)
+
+class TestMeasurementTimeSeries(models.Model):
+    md5sum = models.CharField(max_length=32, unique=True, editable=False)
+
+    @staticmethod
+    def _normalize_axis(values, axis):
+        normalized = []
+        for position, value in enumerate(values):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValidationError(f"{axis}[{position}] must be an integer or float.")
+            try:
+                value = float(value)
+            except OverflowError as error:
+                raise ValidationError(f"{axis}[{position}] is outside the supported range.") from error
+            if not math.isfinite(value):
+                raise ValidationError(f"{axis}[{position}] must be finite.")
+            normalized.append(value)
+        return normalized
+
+    @classmethod
+    def get_or_create_from_values(cls, x_values, y_values):
+        try:
+            x_values = list(x_values)
+            y_values = list(y_values)
+        except TypeError as error:
+            raise ValidationError("X and Y values must be iterable.") from error
+
+        if len(x_values) != len(y_values):
+            raise ValidationError("X and Y values must have the same length.")
+
+        x_values = cls._normalize_axis(x_values, "x")
+        y_values = cls._normalize_axis(y_values, "y")
+        points = list(zip(x_values, y_values))
+        content = json.dumps(points, separators=(",", ":"), allow_nan=False)
+        md5sum = hashlib.md5(content.encode("utf-8")).hexdigest()
+
+        with transaction.atomic():
+            time_series, created = cls.objects.get_or_create(md5sum=md5sum)
+            if created:
+                TestMeasurementTimeSeriesPoint.objects.bulk_create([
+                    TestMeasurementTimeSeriesPoint(
+                        time_series=time_series,
+                        position=position,
+                        x=x,
+                        y=y,
+                    )
+                    for position, (x, y) in enumerate(points)
+                ])
+            else:
+                stored_points = list(
+                    time_series.points.order_by("position").values_list("x", "y")
+                )
+                stored_content = json.dumps(
+                    stored_points,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                )
+                if stored_content != content:
+                    raise ValidationError("Time-series MD5 hash collision.")
+
+        return time_series, created
+
+class TestMeasurementTimeSeriesPoint(models.Model):
+    time_series = models.ForeignKey(
+        TestMeasurementTimeSeries,
+        on_delete=models.CASCADE,
+        null=False,
+        related_name='points',
+    )
+    position = models.PositiveIntegerField()
+    x = models.FloatField(null=False)
+    y = models.FloatField(null=False)
+
+    class Meta:
+        ordering = ['position']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['time_series', 'position'],
+                name='unique_series_point_order',
+            )
+        ]
 
 class TestMeasurement(models.Model):
     name = models.CharField(max_length=100, blank=False, db_index=True)
